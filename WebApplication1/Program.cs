@@ -17,8 +17,54 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.MapGet("/products", async (AppDbContext db) =>
-    await db.Products.AsNoTracking().ToListAsync());
+app.MapGet("/products", async (
+    AppDbContext db,
+    int page = 1,
+    int pageSize = 10,
+    string? search = null,
+    string? sortBy = "id",
+    string? sortDir = "asc"
+) =>
+{
+    if (page <= 0) page = 1;
+    if (pageSize <= 0) pageSize = 10;
+    if (pageSize > 50) pageSize = 50;
+
+    var query = db.Products.AsNoTracking().AsQueryable();
+
+    // Filtering (search by name)
+    if (!string.IsNullOrWhiteSpace(search))
+    {
+        query = query.Where(p => p.Name.Contains(search));
+    }
+
+    // Sorting
+    bool isDesc = sortDir?.ToLower() == "desc";
+
+    query = sortBy?.ToLower() switch
+    {
+        "name" => isDesc ? query.OrderByDescending(p => p.Name) : query.OrderBy(p => p.Name),
+        "price" => isDesc ? query.OrderByDescending(p => p.Price) : query.OrderBy(p => p.Price),
+        "stock" => isDesc ? query.OrderByDescending(p => p.Stock) : query.OrderBy(p => p.Stock),
+        _ => isDesc ? query.OrderByDescending(p => p.Id) : query.OrderBy(p => p.Id),
+    };
+
+    var totalCount = await query.CountAsync();
+
+    var items = await query
+        .Skip((page - 1) * pageSize)
+        .Take(pageSize)
+        .ToListAsync();
+
+    return Results.Ok(new
+    {
+        page,
+        pageSize,
+        totalCount,
+        totalPages = (int)Math.Ceiling(totalCount / (double)pageSize),
+        items
+    });
+});
 
 app.MapGet("/products/{id:int}", async (int id, AppDbContext db) =>
 {
